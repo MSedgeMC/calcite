@@ -934,7 +934,7 @@ fn gate(net: Net) {
 // 26.4 allowed-connection-ids: rejects missing or unlisted `_id`, accepts listed `_id`.
 fn allowed_ids(net: Net) {
     var settings = offline_settings(-1, false)
-    settings.allowed_connection_ids = [String("lobby"), String("main")]
+    settings.allowed_connection_ids = String("lobby,main")
     var s = with_link(Link.record(net), settings, Services.offline())
     let port = s.listen("127.0.0.1", 0)!
     var clients = List<Client>()
@@ -971,6 +971,28 @@ fn allowed_ids(net: Net) {
     _ = logs(mut s)
 }
 
+// A setting of only spaces or commas is set, so it lets nobody in: vanilla checks the raw
+// setting for emptiness, then refuses every id, as its trimmed entries have none.
+fn allowed_ids_blank(net: Net) {
+    for blank in [String(" , "), String("   "), String(",,,")] {
+        var settings = offline_settings(-1, false)
+        settings.allowed_connection_ids = blank.copy()
+        var s = with_link(Link.record(net), settings, Services.offline())
+        let port = s.listen("127.0.0.1", 0)!
+        var clients = List<Client>()
+        for host in [String("localhost?_id=lobby"), String("localhost?_id="), String("localhost")] {
+            connect(net, mut s, port, mut clients)
+            let e = clients.len() - 1
+            for p in login_start_host(host.copy(), String("Steve")) {
+                clients[e].send(net, p.copy())
+            }
+            settle(net, mut s, mut clients)
+            check(clients[e].next(), "closed")
+        }
+        _ = logs(mut s)
+    }
+}
+
 pub fn main() {
     let net = Net.new()!
     offline(net)
@@ -981,5 +1003,6 @@ pub fn main() {
     velocity(net)
     gate(net)
     allowed_ids(net)
+    allowed_ids_blank(net)
     println("ok")
 }
