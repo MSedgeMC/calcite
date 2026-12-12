@@ -209,7 +209,7 @@ fn parse_value(text: String, at: mut usize, depth: i32) -> Json? {
     }
     let b = text.byte_at(at)
     if rune(b) == '{' {
-        let members = object(text, mut at, depth + 1) else return none
+        let members = object(text, mut at, depth) else return none
         return some(Json.Object(members))
     }
     if rune(b) == '[' {

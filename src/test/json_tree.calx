@@ -1,0 +1,64 @@
+/// Checks `json.tree`, JSON as Calcite's own services and rig read it: the nesting it takes, which
+/// is the same many levels of arrays and of objects, and that the value at that depth reads back
+/// as it was written.
+module test.json_tree
+
+import json.tree.{parse, parse_object, write}
+
+fn check(got: String, want: String, what: String) {
+    if got != want {
+        panic("{what}: got {got}, want {want}")
+    }
+}
+
+// `n` levels of arrays around a value, or of objects under `"a"`.
+fn nested(n: usize, object: bool) -> String {
+    var out = String()
+    for _ in 0..n {
+        out.push_str(if object { "\{\"a\":" } else { "[" })
+    }
+    out.push_str("1")
+    for _ in 0..n {
+        out.push_str(if object { "\}" } else { "]" })
+    }
+    return out
+}
+
+fn accepts(text: String) -> bool {
+    return match parse(text) {
+        some(_) => true,
+        none => false,
+    }
+}
+
+fn accepts_object(text: String) -> bool {
+    return match parse_object(text) {
+        some(_) => true,
+        none => false,
+    }
+}
+
+// The value `text` reads as, written again.
+fn shown(text: String) -> String {
+    let value = parse(text) else panic("{text} didn't read")
+    var out: List<u8> = []
+    write(mut out, value)
+    return String.from_utf8(out) ?? String("?")
+}
+
+// The deepest nesting is 64, for arrays and objects alike, and the value at it comes back.
+fn depth() {
+    for object in [false, true] {
+        let what = if object { "objects" } else { "arrays" }
+        check("{accepts(nested(64, object))}", "true", "64 {what}")
+        check("{accepts(nested(65, object))}", "false", "65 {what}")
+        check(shown(nested(64, object)), nested(64, object), "64 {what} written back")
+    }
+    check("{accepts_object(nested(64, true))}", "true", "64 objects from parse_object")
+    check("{accepts_object(nested(65, true))}", "false", "65 objects from parse_object")
+}
+
+pub fn main() {
+    depth()
+    println("ok")
+}
