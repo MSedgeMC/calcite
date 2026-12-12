@@ -14,7 +14,7 @@ import std.zip.{Zip}
 import registry.load.{load_registries, reload_registries}
 import registry.registries.{Registries}
 import registry.registry.{Registry}
-import registry.tags.{TagFiles, read_tag_files, tag_entries_present}
+import registry.tags.{TagFiles, read_tag_files, tag_entries, tag_entries_present}
 import resources.identifier.{Identifier}
 import server.log.{Entry, Level}
 import std.fs.{list as list_dir, make_dir_all, make_link, remove_dir_all, separator, set_mode, temp_dir, write}
@@ -36,6 +36,8 @@ struct File {
     name: String
     text: String
     deflate: bool
+    /// Its bytes where they aren't `text`'s, as a file's that aren't UTF-8.
+    bytes: List<u8>? = none
 }
 
 fn file(name: str, contents: str) -> File {
@@ -60,7 +62,7 @@ fn zip(files: List<File>, comment: String) -> List<u8> {
     var out = List<u8>()
     var central = List<u8>()
     for f in files {
-        let data = f.text.to_bytes()
+        let data = f.bytes.copy() ?? f.text.to_bytes()
         let stored = if f.deflate { compress(data, Format.Raw, 6) } else { data.copy() }
         let offset = out.len()
         let name = f.name.to_bytes()
@@ -129,7 +131,7 @@ fn zip(files: List<File>, comment: String) -> List<u8> {
 fn stretch(files: List<File>, signature: bool) -> List<u8> {
     var out = List<u8>()
     for f in files {
-        let data = f.text.to_bytes()
+        let data = f.bytes.copy() ?? f.text.to_bytes()
         let stored = if f.deflate { compress(data, Format.Raw, 6) } else { data.copy() }
         let name = f.name.to_bytes()
         push32(mut out, 0x04034b50)
@@ -530,6 +532,22 @@ fn tag_of_present(files: TagFiles, name: str, present: JavaHashMap<String, usize
         out.push_str(e.path)
     }
     return "[{out}]"
+}
+
+// A tag file's bytes are decoded as `Resource.openAsReader` decodes them, replacing what isn't
+// UTF-8 with U+FFFD: one inside a string is read, not refused.
+fn tag_encodings() {
+    var bytes = "\{\"values\":[\"minecraft:stone\"],\"note\":\"a".to_bytes()
+    bytes.push(0xFF)
+    for b in "b\"\}".to_bytes() {
+        bytes.push(b)
+    }
+    let files: List<File> = [File { name: String("data/minecraft/tags/block/odd.json"), text: String(), deflate: true, bytes: some(bytes) }]
+    var logs = List<Entry>()
+    let read = read_tag_files(opened([made("base", files)]), String("tags/block"), mut logs)!
+    check("{logs.len()}", "0")
+    let entries = tag_entries(read, Identifier { namespace: "minecraft", path: String("odd") }) else panic("the tag wasn't read")
+    check("{entries.len()}", "1")
 }
 
 fn tags() {
@@ -964,6 +982,7 @@ pub fn main() {
     loads()
     inline_damage_types()
     tags()
+    tag_encodings()
     reloadable_tags()
     reloads()
     loot_holders()
