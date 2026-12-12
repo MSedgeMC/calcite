@@ -193,6 +193,34 @@ pub fn main() {
     reopened.close()!
     check_bool(read(short)!.len() == 4096, true, "a short file padded when it's closed")
 
+    // A header the file ends in the middle of: vanilla reads it into its 8 KiB buffer, which is
+    // zero after what the file has, so an entry the file ends in reads its bytes, then zeros.
+    let partial = "{dir}/r.6.6.mca"
+    write(partial, [1])!
+    lines.clear()
+    var partial_region = RegionFile.open(partial, dir, mut lines)!
+    check(i64.wrap(lines.len()), 2, "lines for a one-byte header")
+    check_bool(lines[0].message == "Region file {partial} has truncated header: 1", true, "its truncated header line")
+    check_bool(lines[1].message == "Region file {partial} has an invalid sector at index: 0; size has to be > 0", true, "a place read past its end")
+    partial_region.close()!
+    var partial_lines = List<Entry>()
+    let cleaned_partial = opened([1], partial, mut partial_lines)
+    check(i64.wrap(partial_lines.len()), 2, "opened's lines for a one-byte header")
+    check_bool(partial_lines[0].message == "Region file {partial} has truncated header: 1" and partial_lines[1].message == "Region file {partial} has an invalid sector at index: 0; size has to be > 0", true, "opened reads past its end too")
+    check_bool(same(cleaned_partial, [0]), true, "opened zeroes bytes inside the truncated file")
+
+    let partial_overlap = "{dir}/r.6.7.mca"
+    write(partial_overlap, [0, 0, 1])!
+    lines.clear()
+    _ = RegionFile.open(partial_overlap, dir, mut lines)!
+    check(i64.wrap(lines.len()), 2, "lines for a three-byte header")
+    check_bool(lines[1].message == "Region file {partial_overlap} has invalid sector at index: 0; sector 1 overlaps with header", true, "a partial overlapping sector")
+    var partial_overlap_lines = List<Entry>()
+    let overlap_cleaned_partial = opened([0, 0, 1], partial_overlap, mut partial_overlap_lines)
+    check(i64.wrap(partial_overlap_lines.len()), 2, "opened's lines for a three-byte header")
+    check_bool(partial_overlap_lines[1].message == "Region file {partial_overlap} has invalid sector at index: 0; sector 1 overlaps with header", true, "opened flags a partial overlapping sector")
+    check_bool(same(overlap_cleaned_partial, [0, 0, 0]), true, "opened zeroes a partial overlapping sector")
+
 
     // `written_into`, a region file's bytes written as `RegionFile` writes them, one chunk at a
     // time, and closed: the same bytes as the region file's own writes give.
