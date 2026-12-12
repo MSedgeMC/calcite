@@ -8,7 +8,7 @@ import chat.component.{Contents}
 import chat.language.{Language}
 import protocol.play.{ClientboundCommands, NodeKind}
 import protocol.wire.{Reader, Writer}
-import command.coordinates.{Coordinate, Coordinates, column_pos, rotation, vec3}
+import command.coordinates.{Coordinate, Coordinates, block_pos, column_pos, rotation, vec3}
 import command.reader.{Reader as CommandReader}
 import command.dispatcher.{BlockInput, BlockNames, BlockTag, BlockTest, Builder, Holder, ItemInput, Known, Message, ResourceNames, Suggestions, Tree, argument_type, create, merge, entity_type_names, entity_types, parse_from, suggest_node, suggestion_context}
 import nbt.path.{NbtPath}
@@ -986,6 +986,16 @@ fn column_of(text: str) -> String {
     }
 }
 
+// `text` read as a block position, `BlockPosArgument`: its coordinates, or its failure's key
+// and cursor.
+fn block_of(text: str) -> String {
+    var r = CommandReader.new(String(text))
+    return match block_pos(mut r) {
+        ok(c) => placed(c),
+        err(e) => syntax(e),
+    }
+}
+
 fn maybe_placed(at: Coordinates?) -> String {
     return match at {
         some(p) => " {placed(p)}",
@@ -1345,6 +1355,7 @@ pub fn main() {
     check(coordinates_of("~ ^ ~", false), "argument.pos.mixed @2", "vec3 mixed")
     check(coordinates_of("^ ~ ^", false), "argument.pos.mixed @0", "vec3 mixed local")
     check(coordinates_of("", false), "argument.pos.missing.double @0", "vec3 of nothing")
+    check(coordinates_of("1  2 3", false), "argument.pos.missing.double @2", "vec3 with a coordinate missing")
     check(coordinates_of("1 2.0 -3", false), "1.5 2.0 -2.5", "vec3 centred")
     check(coordinates_of("1.25 ~ ~.5", false), "1.25 ~0.0 ~0.5", "vec3 relative")
     check(coordinates_of("^1 ^ ^-2", false), "^1.0 ^0.0 ^-2.0", "vec3 local")
@@ -1356,6 +1367,7 @@ pub fn main() {
     check(column_of("~1 ~-2"), "~1.0 ~0.0 ~-2.0", "column relative")
     check(column_of("1"), "argument.pos2d.incomplete @0", "column of one")
     check(column_of(""), "argument.pos2d.incomplete @0", "column of nothing")
+    check(block_of("1  2 3"), "argument.pos.missing.int @2", "block position with a coordinate missing")
     check(column_of("^ ^"), "argument.pos.mixed @0", "column local")
     check(read("forceload add 1 -2", 2), "forceload add 1.0 ~0.0 -2.0", "forceload add a column")
     check(read("forceload remove ~ ~ 5 5", 2), "forceload remove ~0.0 ~0.0 ~0.0 5.0 ~0.0 5.0", "forceload remove an area")

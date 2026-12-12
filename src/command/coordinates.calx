@@ -133,8 +133,11 @@ fn world_double(r: mut Reader, center: bool) -> Coordinate ! SyntaxError {
     if r.can_read() and r.peek() != ' ' {
         value = try r.read_double()
     }
-    if relative and r.at == start {
-        return Coordinate { relative: true, value: 0.0 }
+    if r.at == start {
+        if relative {
+            return Coordinate { relative: true, value: 0.0 }
+        }
+        fail r.error_here("argument.pos.missing.double", [])
     }
     var whole = true
     for i in start..r.at {
@@ -218,9 +221,16 @@ fn world_int(r: mut Reader) -> Coordinate ! SyntaxError {
     if relative {
         r.skip()
     }
+    let start = r.at
     var value = 0.0
     if r.can_read() and r.peek() != ' ' {
         value = if relative { try r.read_double() } else { f64(try r.read_int()) }
+    }
+    if r.at == start {
+        if relative {
+            return Coordinate { relative: true, value: 0.0 }
+        }
+        fail r.error_here("argument.pos.missing.int", [])
     }
     return Coordinate { relative: relative, value: value }
 }
