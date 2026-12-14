@@ -1,0 +1,90 @@
+/// Checks the key tool's record file: every list it signs is recorded, a previous list older
+/// than the record is refused, and the index floor never goes below the record's highest.
+module test.key_list_floor
+
+import directory.key_lists.{DroppedKeys, Previous, SignedKeys, sign_keys, signed_list}
+import plugin.directory_index.{Directory, PublishedKeys, published_keys}
+import plugin.directory_sign.{TrustedKey}
+import std.bytes.{hex}
+import std.crypto.{Ed25519Key}
+
+const NOW: i64 = 1797206400
+const DAY: i64 = 86400
+const DIR: str = "test"
+
+fn check(good: bool, what: String) {
+    if not good {
+        panic(what)
+    }
+}
+
+fn no_drops() -> DroppedKeys {
+    return DroppedKeys { file: String("dropped.txt"), text: String() }
+}
+
+fn spec(id: str, k: Ed25519Key) -> String {
+    return "{id}={hex(k.public_key().bytes())}@{NOW + DAY}"
+}
+
+// What the key tool makes for these, or in `text` why it won't.
+fn signing(root: Ed25519Key, sequence: i64, previous: Previous?, dropped: DroppedKeys, floor: i64?, keys: List<String>) -> SignedKeys {
+    return match sign_keys(root, String("root-1"), String(DIR), sequence, previous, dropped, floor, 30, keys, NOW) {
+        ok(s) => s,
+        err(e) => SignedKeys { text: "refused: {e}", record: String() },
+    }
+}
+
+fn published_of(root: Ed25519Key, text: own String) -> PublishedKeys {
+    let pinned = TrustedKey { key_id: String("root-1"), public: root.public_key().bytes(), not_after: none }
+    return match published_keys(Directory { id: String(DIR), roots: [pinned] }, text.copy(), NOW) {
+        ok(p) => p,
+        err(e) => panic("published: {e.describe()}: {text}"),
+    }
+}
+
+pub fn main() {
+    let root = Ed25519Key.generate()
+    let online = Ed25519Key.generate()
+    let root_id = String("root-1")
+    let dir = String(DIR)
+    let listed = TrustedKey { key_id: String("online-1"), public: online.public_key().bytes(), not_after: some(NOW + DAY) }
+    let third = signed_list(root, root_id, dir, 3, NOW, 30, 1, [listed])!
+    let prev3 = Previous { file: String("keys.json"), text: third }
+    let no = no_drops()
+    let held: List<String> = [spec("online-1", online)]
+
+    // Each list records itself, and the floor it took.
+    let fourth = signing(root, 4, some(prev3.copy()), no.copy(), some(11), held)
+    check(fourth.record == "list 4 11\n", "list 4's record: {fourth.record}")
+    let prev4 = Previous { file: String("keys.json"), text: fourth.text.copy() }
+    let fifth = signing(root, 5, some(prev4.copy()), no.copy(), some(20), held)
+    check(fifth.record == "list 5 20\n", "list 5's record: {fifth.record}")
+    let record = DroppedKeys { file: String("dropped.txt"), text: "{fourth.record}{fifth.record}" }
+
+    // A list older than the record is refused, whatever floor it has.
+    let stale = signing(root, 5, some(prev4.copy()), record.copy(), some(11), held)
+    check(stale.text.starts_with("refused: --previous keys.json is list 4, older than list 5 recorded"), "a stale previous list: {stale.text}")
+
+    // The floor is never below the record's, given or by default.
+    let record20 = DroppedKeys { file: String("dropped.txt"), text: "list 4 20\n" }
+    let low = signing(root, 5, some(prev4.copy()), record20.copy(), some(11), held)
+    check(low.text.starts_with("refused: --index-floor 11 is below 20, the record's"), "a floor below the record's: {low.text}")
+    check(published_of(root, signing(root, 5, some(prev4.copy()), record20, none, held).text).index_floor == 20, "the record's floor by default")
+
+    // The highest sequence and floor count wherever their lines stand.
+    let unordered = DroppedKeys { file: String("dropped.txt"), text: "list 2 9\nlist 3 4\n" }
+    check(published_of(root, signing(root, 4, some(prev3), unordered, none, held).text).index_floor == 9, "the highest floor of the record")
+
+    // The first list records itself, and a first list is refused once the record has one.
+    let first = signing(root, 1, none, no, none, held)
+    check(first.record == "list 1 1\n", "the first list's record: {first.record}")
+    let again = signing(root, 1, none, DroppedKeys { file: String("dropped.txt"), text: first.record }, none, held)
+    check(again.text.starts_with("refused: dropped.txt records list 1"), "a first list after a record: {again.text}")
+
+    // A malformed list line is refused by its number.
+    for bad in ["list", "list 1", "list 1 2 3", "list zero 1", "list 1 zero", "list 0 1", "list 1 0", "list 9007199254740992 1", "list 1 9007199254740992"] {
+        let got = signing(root, 5, some(prev4.copy()), DroppedKeys { file: String("dropped.txt"), text: "{bad}\n" }, some(11), held)
+        check(got.text.starts_with("refused: --dropped dropped.txt: line 1"), "a record line `{bad}`: {got.text}")
+    }
+    println("ok")
+}
