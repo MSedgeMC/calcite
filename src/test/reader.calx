@@ -1,0 +1,40 @@
+/// Checks `java.reader` against Java 25's `Files.newBufferedReader(path, UTF_8)` (D170): the
+/// UTF-16 code units a read gives, and the first it can't reach without throwing.
+module test.reader
+
+import java.reader.{Chars, buffered_utf8}
+
+fn fail_of(chars: Chars) -> String {
+    return match chars.fails_from {
+        some(at) => "{at}",
+        none => String("none"),
+    }
+}
+
+fn check(bytes: List<u8>, want_units: usize, want_fail: String, what: str) {
+    let got = buffered_utf8(bytes)
+    let units = got.units.len()
+    let fails = fail_of(got)
+    if units != want_units or fails != want_fail {
+        panic("{what}: got {units} units, fails from {fails}; want {want_units}, {want_fail}")
+    }
+}
+
+pub fn main() {
+    check([97u8, 98u8, 99u8], 3, "none", "ASCII")
+    // A bad byte after a good character: Java's read throws for the whole piece it decoded, so
+    // the good character before it isn't given either.
+    check([44u8, 255u8], 0, "0", "a bad byte after a character")
+    // Past the first 8192-char piece: what it decoded stands, what the failing piece decoded
+    // doesn't.
+    var many = List<u8>()
+    for _ in 0..8192 {
+        many.push(97u8)
+    }
+    many.push(66u8)
+    many.push(255u8)
+    check(many, 8192, "8192", "a bad byte in the second piece")
+    // The file ending inside a character: what came before it is given, and the throw is after it.
+    check([97u8, 224u8], 1, "1", "the file ending inside a character")
+    println("ok")
+}
