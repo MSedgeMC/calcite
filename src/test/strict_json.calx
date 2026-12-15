@@ -415,6 +415,21 @@ fn reads_ints(c: mut Cases) {
     c.int_case(repeat("1", 10001), String("none"))
 }
 
+// Gson's own wording for the two escapes strict mode names apart: an escaped apostrophe and an
+// escaped line feed.
+fn escape_messages() {
+    let apostrophe = match parse_strict(b("\"\\'\"")) {
+        err(Unread.Syntax(m)) => m,
+        _ => String("no syntax error"),
+    }
+    check(apostrophe, "com.google.gson.stream.MalformedJsonException: Invalid escaped character \"'\" in strict mode at line 1 column 4 path $\nSee https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json", String("an escaped apostrophe"))
+    let newline = match parse_strict(b("\"\\\n\"")) {
+        err(Unread.Syntax(m)) => m,
+        _ => String("no syntax error"),
+    }
+    check(newline, "com.google.gson.stream.MalformedJsonException: Cannot escape a newline character in strict mode at line 1 column 4 path $\nSee https://github.com/google/gson/blob/main/Troubleshooting.md#malformed-json", String("an escaped line feed"))
+}
+
 pub fn main() {
     var c = Cases { names: List<String>(), inputs: List<List<u8>>(), wants: List<String>(), int_texts: List<String>(), int_wants: List<String>() }
     documents(mut c)
@@ -426,6 +441,7 @@ pub fn main() {
     decoding(mut c)
     writes_pretty()
     reads_ints(mut c)
+    escape_messages()
     c.check_all()
     print("ok")
 }
