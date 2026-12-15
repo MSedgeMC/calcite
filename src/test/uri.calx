@@ -30,6 +30,18 @@ fn untrusted(text: String) -> String {
     }
 }
 
+// A message checked whole, where Java shows the input with each run of spaces as one, and none
+// at either end, as JDK 25's `Exceptions.formatMsg` writes it.
+fn check_message(text: String, want: String) {
+    let got = match Uri.parse(text) {
+        ok(_) => panic("{text} was read"),
+        err(e) => e,
+    }
+    if got != want {
+        panic("{text}: got {got}, want {want}")
+    }
+}
+
 pub fn main() {
     check("https://example.com/issues", "ok https")
     check("HTTPS://Example.com/", "ok HTTPS")
@@ -395,11 +407,15 @@ pub fn main() {
     check("https://@]%zz/", "Illegal character in hostname|9")
     check("https://:]%zz/", "Expected hostname|8")
 
-    // The input is shown as Java shows it, spaces and all: none trimmed, no run of them one.
-    check(" 0", "Illegal character in path|0")
-    check("0 ", "Illegal character in path|1")
-    check("a  b", "Illegal character in path|1")
-    check(",  ,('%", "Illegal character in path|1")
+    // Java's message shows the input with each run of spaces as one, and none at either end,
+    // as JDK 25's `Exceptions.formatMsg` trims it, though an index counts them all; a tab is not
+    // a space.
+    check_message(String(" 0"), String("java.net.URISyntaxException: Illegal character in path at index 0: 0"))
+    check_message(String("0 "), String("java.net.URISyntaxException: Illegal character in path at index 1: 0"))
+    check_message(String("a  b"), String("java.net.URISyntaxException: Illegal character in path at index 1: a b"))
+    check_message(String(",  ,('%"), String("java.net.URISyntaxException: Illegal character in path at index 1: , ,('%"))
+    check_message(String(" a b "), String("java.net.URISyntaxException: Illegal character in path at index 0: a b"))
+    check_message(String("a\t\tb"), String("java.net.URISyntaxException: Illegal character in path at index 1: a\t\tb"))
 
     // Vanilla's links: http or https, in any case.
     if untrusted("HTTPS://example.com/bugs") != "HTTPS://example.com/bugs" {

@@ -69,10 +69,23 @@ impl Parser {
         return "java.net.URISyntaxException: {reason} at index {at}: {self.input()}"
     }
 
-    // The input as Java's message shows it: as it is, spaces and all, as `URISyntaxException`
-    // appends it.
+    // The input as Java's message shows it: `Exceptions.formatMsg` keeps each run of spaces as
+    // one, drops those at either end, and leaves every other character, tabs too, as it is.
     fn input(self) -> String {
-        return self.text.copy()
+        var out = List<u8>()
+        var space = false
+        for b in self.text.to_bytes() {
+            if b == 32u8 {
+                space = true
+                continue
+            }
+            if space and not out.is_empty() {
+                out.push(32u8)
+            }
+            space = false
+            out.push(b)
+        }
+        return String.from_utf8(out)!
     }
 
     // The first unit from `from` that is one of `stops`, or the end.
